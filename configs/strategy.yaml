@@ -1,0 +1,119 @@
+# Institutional US Equities Multi-Strategy Configuration
+data:
+  parquet_path: data/us_equities_etfs_2015_2026.parquet
+  eval_start: "2016-01-04"
+  benchmark_ticker: SPY
+  cash_ticker: BIL
+
+universe:
+  macro_etfs_15:
+    - QQQ
+    - SPY
+    - IWM
+    - XLK
+    - XLE
+    - XLF
+    - XLV
+    - XLI
+    - XLU
+    - XLP
+    - GLD
+    - SLV
+    - DBC
+    - UUP
+    - TLT
+  ibs_etfs_12:
+    - SPY
+    - QQQ
+    - IWM
+    - DIA
+    - XLK
+    - XLF
+    - XLE
+    - XLV
+    - XLI
+    - XLP
+    - GLD
+    - TLT
+  stocks_by_sector_30:
+    SEMIS: [NVDA, AMD, AVGO, TSM, QCOM]
+    MEGA_TECH: [MSFT, META, GOOGL, AMZN, AAPL]
+    FINANCIALS: [JPM, BAC, GS, MS, V]
+    ENERGY: [XOM, CVX, COP, SLB, EOG]
+    HEALTHCARE: [LLY, JNJ, UNH, ABBV, MRK]
+    CONSUMER_IND: [COST, WMT, HD, CAT, GE]
+  mega_winners_exclusion: [NVDA, AVGO, LLY, META]
+
+costs_and_financing:
+  etf_cost_bps_one_way: 4.0
+  stock_cost_bps_one_way: 5.0
+  combiner_rebal_cost_bps_one_way: 5.0
+  margin_spread_ann_bps: 150.0   # BIL + 150 bps annualized whenever gross exposure > 1.0x
+  short_borrow_ann_bps: 50.0     # 50 bps annualized on short notional
+
+sleeves:
+  dual_momentum:
+    target_vol: 0.12
+    top_n: 5
+    rebal_days: 5
+    lb_scale: 1.0
+    gross_cap: 1.30
+  ibs_rsi2:
+    ibs_entry: 0.18
+    rsi2_entry: 22.0
+    ibs_exit: 0.76
+    gross_cap: 1.25
+  cs_meta_selector:
+    top_k: 6
+    max_per_sector: 2
+    rebal_days: 10
+    refit_every_days: 63
+    purge_gap_days: 15
+    label_horizon_days: 10
+    lb_scale: 1.0
+    l2_penalty: 0.35
+    learning_rate: 0.08
+    n_iter: 45
+
+portfolio:
+  cusum:
+    k_slack: 0.25
+    h_warn: 3.2
+    h_alarm: 4.8
+    alarm_scale: 0.25
+    recover_window: 12
+    vol_window: 40
+    vol_min_periods: 15
+  vol_targeting:
+    target_ann_vol: 0.115
+    max_leverage: 1.30
+    min_scale: 0.35
+    fast_vol_span: 10
+    slow_vol_span: 40
+    pod_vol_window: 40
+    pod_rebal_days: 5
+    pod_min_weight: 0.22
+    pod_max_weight: 0.46
+    unlevered_target_ann_vol: 0.105
+    unlevered_max_leverage: 1.00
+
+evaluation:
+  n_trials_dsr: 30
+  cpcv_n_groups: 6
+  cpcv_k_test: 2
+  cpcv_purge_days: 15
+  cpcv_embargo_days: 5
+  periods:
+    - name: "2016-2021 (Low-Rate / COVID)"
+      start: "2016-01-01"
+      end: "2021-12-31"
+    - name: "2022-2023 (Rate-Hike Bear / Recovery)"
+      start: "2022-01-01"
+      end: "2023-12-31"
+    - name: "2024-2026 (Recent Regime Holdout)"
+      start: "2024-01-01"
+      end: "2026-12-31"
+
+plateau_sweep:
+  top_k_values: [4, 5, 6, 8, 10]
+  lb_scale_values: [0.75, 0.85, 1.00, 1.15, 1.30]

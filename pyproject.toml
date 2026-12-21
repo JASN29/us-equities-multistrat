@@ -1,0 +1,76 @@
+[build-system]
+requires = ["hatchling>=1.25.0"]
+build-backend = "hatchling.build"
+
+[project]
+name = "us-equities-multistrat"
+version = "1.0.0"
+description = "Causal multi-strategy US equities & ETF portfolio engine with BIL excess-return evaluation, CUSUM drawdown breaker, Moreira-Muir volatility targeting, and institutional stress audits."
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.12,<3.14"
+authors = [{ name = "Juan Sanchez" }]
+keywords = [
+    "quantitative-finance",
+    "systematic-equities",
+    "multi-strategy",
+    "dual-momentum",
+    "volatility-targeting",
+    "cusum",
+    "backtesting",
+]
+dependencies = [
+    "numpy>=1.26,<3.0",
+    "scipy>=1.13,<2.0",
+    "pandas>=2.2,<3.0",
+    "polars>=1.0,<2.0",
+    "pyarrow>=16.0,<21.0",
+    "scikit-learn>=1.5,<2.0",
+    "pyyaml>=6.0,<7.0",
+    "matplotlib>=3.9,<4.0",
+    "plotly>=5.22,<7.0",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.2,<9.0",
+    "ruff>=0.6,<1.0",
+    "mypy>=1.11,<2.0",
+    "types-PyYAML>=6.0,<7.0",
+    "pandas-stubs>=2.2,<3.0",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/equities_multistrat"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra --strict-markers"
+filterwarnings = [
+    "error::RuntimeWarning",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+src = ["src", "tests", "scripts"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B", "SIM"]
+ignore = ["E501"]
+
+[tool.mypy]
+python_version = "3.12"
+mypy_path = "src"
+packages = ["equities_multistrat"]
+warn_return_any = true
+warn_unused_configs = true
+disallow_untyped_defs = true
+disallow_incomplete_defs = true
+check_untyped_defs = true
+no_implicit_optional = true
+strict_equality = true
+
+[[tool.mypy.overrides]]
+module = ["scipy.*", "sklearn.*", "plotly.*", "matplotlib.*", "pyarrow.*"]
+ignore_missing_imports = true
