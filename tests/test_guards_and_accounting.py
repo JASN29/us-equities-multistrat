@@ -22,6 +22,11 @@ from equities_multistrat.evaluation import (
     compute_purged_cpcv_pbo,
     evaluate_performance,
 )
+from equities_multistrat.portfolio import (
+    apply_cusum_breaker,
+    build_equal_weight_portfolio,
+    build_vol_targeted_portfolio,
+)
 from equities_multistrat.sleeves import (
     CrossSectionalPooledMetaSelector,
     SleeveBacktestResult,
@@ -34,9 +39,12 @@ from equities_multistrat.sleeves import (
     [
         "BTC-USD",
         "BTC_USD",
+        "BTCUSD",
         "ETH-USD",
         "ETH_USD",
+        "ETHUSD",
         "SOL-USD",
+        "SOLUSDT",
         "DOGE-USD",
         "XRP-USDT",
         "BTC-PERP",
@@ -212,7 +220,13 @@ def test_exact_dsr_monotonicity_and_formula() -> None:
     d30 = compute_dsr(ex, n_trials=30)
     d10 = compute_dsr(ex, n_trials=10)
     d2 = compute_dsr(ex, n_trials=2)
-    assert d30["dsr"] < d10["dsr"] < d2["dsr"] < (d30["psr_zero_pct"] / 100.0)
+    d1 = compute_dsr(ex, n_trials=1)
+    assert d30["dsr"] < d10["dsr"] < d2["dsr"] < d1["dsr"]
+    assert math.isclose(d1["dsr_pct"], d1["psr_zero_pct"], abs_tol=1e-6)
+    assert d1["sr_benchmark_daily"] == 0.0
+    assert d1["sr_benchmark_ann"] == 0.0
+    with pytest.raises(ValueError, match="n_trials"):
+        compute_dsr(ex, n_trials=0)
 
     # Verify exact closed-form equation manually
     n = ex.size
@@ -227,6 +241,123 @@ def test_exact_dsr_monotonicity_and_formula() -> None:
     denom = math.sqrt(1.0 - g3 * sr + ((g4 - 1.0) / 4.0) * sr**2)
     expected_dsr = float(norm.cdf((sr - sr0) * math.sqrt(n - 1) / denom))
     assert math.isclose(d30["dsr"], expected_dsr, abs_tol=1e-5)
+
+
+def test_unified_portfolio_cash_and_margin_accounting() -> None:
+    """Ensure combiners never charge phantom margin interest when actual gross <= 1.0x."""
+    n = 60
+    dates = pd.bdate_range("2023-01-02", periods=n)
+    bil_daily = 0.05 / 252.0
+    bil_arr = np.full(n, bil_daily, dtype=np.float64)
+    closes_flat = {"AAA": np.full(n, 100.0), "BBB": np.full(n, 100.0)}
+
+    # Pod A: 1.30x levered long-short (1.10 long, -0.20 short)
+    pod_a = _run_sleeve_arrays(
+        sleeve=_FixedWeightDummySleeve(("AAA", "BBB"), {"AAA": 1.10, "BBB": -0.20}),  # type: ignore[arg-type]
+        dates=dates,
+        closes=closes_flat,
+        opens=None,
+        highs=None,
+        lows=None,
+        bil_returns=bil_arr,
+        spy_closes=None,
+        eval_start=None,
+        fill_mode="close_to_close",
+        cost_bps=0.0,
+        margin_spread_ann_bps=150.0,
+        short_borrow_ann_bps=50.0,
+    )
+    # Pod B: 0.30x under-invested long (0.70x idle cash in BIL)
+    pod_b = _run_sleeve_arrays(
+        sleeve=_FixedWeightDummySleeve(("AAA", "BBB"), {"AAA": 0.30, "BBB": 0.0}),  # type: ignore[arg-type]
+        dates=dates,
+        closes=closes_flat,
+        opens=None,
+        highs=None,
+        lows=None,
+        bil_returns=bil_arr,
+        spy_closes=None,
+        eval_start=None,
+        fill_mode="close_to_close",
+        cost_bps=0.0,
+        margin_spread_ann_bps=150.0,
+        short_borrow_ann_bps=50.0,
+    )
+
+    def _assert_unified_identity(res: SleeveBacktestResult) -> None:
+        g = res.gross_exposure
+        s = res.short_exposure
+        expected_cash = np.maximum(0.0, 1.0 - g) * bil_arr
+        expected_fin = (
+            np.maximum(0.0, g - 1.0) * (np.maximum(bil_arr, 0.0) + 0.015 / 252.0)
+            + s * (0.005 / 252.0)
+        )
+        np.testing.assert_allclose(res.cash_carry_returns, expected_cash, atol=1e-14)
+        np.testing.assert_allclose(res.financing_returns, expected_fin, atol=1e-14)
+        np.testing.assert_allclose(res.long_returns + res.short_returns, res.gross_returns, atol=1e-14)
+        np.testing.assert_allclose(
+            res.net_returns,
+            res.gross_returns - res.trading_fee_returns - res.financing_returns,
+            atol=1e-14,
+        )
+
+    # 1. Equal-weight blend of 1.30x and 0.30x -> 0.80x gross -> ZERO margin interest, 0.20x BIL
+    eq = build_equal_weight_portfolio(
+        [pod_a, pod_b], margin_spread_ann_bps=150.0, short_borrow_ann_bps=50.0
+    )
+    _assert_unified_identity(eq)
+    assert math.isclose(float(eq.gross_exposure[-1]), 0.80, abs_tol=1e-12)
+    assert math.isclose(float(eq.cash_carry_returns[-1]), 0.20 * bil_daily, rel_tol=1e-12)
+    assert math.isclose(float(eq.financing_returns[-1]), 0.10 * (0.005 / 252.0), rel_tol=1e-12)
+
+    # 2. Vol-targeted combiner with low-vol cash-heavy pod scaled up to 1.30x -> gross = 0.39x < 1.0x
+    vt_cash = build_vol_targeted_portfolio(
+        [pod_b],
+        target_ann_vol=0.20,
+        max_leverage=1.30,
+        margin_spread_ann_bps=150.0,
+        short_borrow_ann_bps=50.0,
+        rebal_cost_bps=0.0,
+    )
+    _assert_unified_identity(vt_cash)
+    assert float(vt_cash.metadata["avg_vol_scale"]) > 1.05  # type: ignore[arg-type,index]
+    assert np.all(vt_cash.gross_exposure < 0.50)
+    # Zero margin interest despite vol scale > 1.0!
+    np.testing.assert_allclose(vt_cash.financing_returns, 0.0, atol=1e-15)
+
+    # 3. CUSUM breaker scaling down levered pod A after losses -> exact unified cash/margin
+    neg_asset = pod_a.asset_returns.copy()
+    neg_asset[16:30] = -0.025
+    stressed_a = SleeveBacktestResult(
+        name=pod_a.name,
+        dates=pod_a.dates,
+        symbols=pod_a.symbols,
+        weights=pod_a.weights,
+        net_returns=neg_asset + pod_a.cash_carry_returns - pod_a.financing_returns,
+        gross_returns=neg_asset + pod_a.cash_carry_returns,
+        asset_returns=neg_asset,
+        cash_carry_returns=pod_a.cash_carry_returns,
+        trading_fee_returns=pod_a.trading_fee_returns,
+        financing_returns=pod_a.financing_returns,
+        long_returns=neg_asset + pod_a.cash_carry_returns,
+        short_returns=np.zeros(n),
+        gross_exposure=pod_a.gross_exposure,
+        net_exposure=pod_a.net_exposure,
+        short_exposure=pod_a.short_exposure,
+        turnover=pod_a.turnover,
+        bil_returns=bil_arr,
+    )
+    cusum_a = apply_cusum_breaker(
+        stressed_a,
+        h_warn=1.5,
+        h_alarm=2.5,
+        alarm_scale=0.25,
+        margin_spread_ann_bps=150.0,
+        short_borrow_ann_bps=50.0,
+        rebal_cost_bps=0.0,
+    )
+    _assert_unified_identity(cusum_a)
+    assert int(cusum_a.metadata["cusum_alarm_days"]) > 0  # type: ignore[arg-type,index]
 
 
 def test_purged_cpcv_pbo_noise_matrix() -> None:

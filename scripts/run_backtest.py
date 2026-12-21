@@ -592,7 +592,7 @@ def _build_interactive_tearsheet(out: StressSuiteOutput, path: Path) -> None:
     }}
     .grid-2 {{
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(520px, 1fr));
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 480px), 1fr));
       gap: 1.1rem;
     }}
     table {{

@@ -89,6 +89,9 @@ def assert_no_crypto_symbols(symbols: Sequence[str]) -> None:
         sym = raw.strip().upper()
         if any(suffix in sym for suffix in _CRYPTO_SUFFIXES) or any(
             sym == prefix
+            or sym == f"{prefix}USD"
+            or sym == f"{prefix}USDT"
+            or sym == f"{prefix}USDC"
             or sym.startswith(f"{prefix}-")
             or sym.startswith(f"{prefix}_")
             or sym.startswith(f"{prefix}/")

@@ -13,14 +13,14 @@ A strictly causal, bar-by-bar multi-strategy US equities & ETF portfolio engine 
 
 ## Executive Summary & Key Findings
 
-1. **Equal-Weight 3-Pod outperforms on net risk-adjusted basis:** Over `2016-01-04` to `2026-12-01` (2,744 trading days, net of commissions, slippage, margin interest, and short borrow), the static `1/3` Equal-Weight blend delivers **+10.31% CAGR**, **+0.815 Excess Sharpe over `BIL`** (`+1.026` Total Sharpe), **-13.00% Max Drawdown** (vs `-33.72%` for `SPY`), **0.361 SPY Beta**, **+3.54%/yr Jensen's Alpha**, and **72.5% exact DSR ($K=30$)** (`99.6%` PSR vs zero).
-2. **Transparent risk-parity & leverage finding:** Applying inverse-volatility risk parity + Moreira–Muir 11.5% volatility targeting (`max_leverage = 1.30x`) + Per-Pod CUSUM reduces Max Drawdown to **-12.18%** (`-9.24%` unlevered `1.0x Cash`), **but** lowers Excess Sharpe to **+0.533** (`+0.622` unlevered). Why? Two measurable economic reasons:
-   - `IBSRSI2Sleeve` sits in cash ~62% of the time, giving it the lowest realized volatility (`9.08%`) despite carrying **82.2× annual turnover** (`328.7 bps/yr` fee drag). Inverse-vol weighting allocates **42.4%** to it vs **26.7%** to the low-turnover `CS Pooled Meta` sleeve (`60.0 bps/yr` fee drag).
-   - Targeting 11.5% portfolio vol leverages the blend to `1.21×` average scale, incurring **130.6 bps/yr** of explicit margin financing drag (`BIL + 150 bps`). Removing leverage (`1.0x Cash`) immediately lifts Excess Sharpe from `+0.533` to `+0.622` and cuts drawdown to `-9.24%`.
+1. **Equal-Weight 3-Pod outperforms on net risk-adjusted basis:** Over `2016-01-04` to `2026-12-01` (2,744 trading days, net of commissions, slippage, unified-account margin interest, and short borrow), the static `1/3` Equal-Weight blend delivers **+10.42% CAGR**, **+0.825 Excess Sharpe over `BIL`** (`+1.036` Total Sharpe), **-12.99% Max Drawdown** (vs `-33.72%` for `SPY`), **0.361 SPY Beta**, **+3.65%/yr Jensen's Alpha**, and **73.6% exact DSR ($K=30$)** (`99.6%` PSR vs zero).
+2. **Transparent risk-parity & turnover finding:** Applying inverse-volatility risk parity + Moreira–Muir 11.5% volatility targeting (`max_leverage = 1.30x`) + Per-Pod CUSUM reduces Max Drawdown to **-11.74%** (`-9.18%` unlevered `1.0x Cash`), **but** lowers Excess Sharpe to **+0.593** (`+0.635` unlevered). Why? Two measurable economic reasons:
+   - `IBSRSI2Sleeve` sits in cash ~62% of the time, giving it the lowest realized volatility (`9.08%`) despite carrying **82.2× annual turnover** (`328.7 bps/yr` fee drag). Inverse-vol weighting allocates **42.4%** to it vs **26.7%** to the low-turnover `CS Pooled Meta` sleeve (`60.0 bps/yr` fee drag), pushing combiner + sleeve trading fees to **248.6 bps/yr** (vs `159.8 bps/yr` for Equal-Weight).
+   - Under unified self-financing cash/margin accounting (`mean gross = 0.769x`, exceeding `1.0x` on ~21% of days), explicit margin + short-borrow financing drag is **22.1 bps/yr** (not zero, because `avg_vol_scale = 1.21x` leverages high-gross periods). Removing leverage (`1.0x Cash`) lifts Excess Sharpe from `+0.593` to `+0.635`, cuts drawdown to `-9.18%`, and reduces total drag from `271 bps/yr` to `199 bps/yr`.
 3. **Survivorship-bias & overfitting honesty:**
-   - **Pure-ETF Only** (dropping all 30 single stocks): Excess Sharpe is **+0.535** (`Equal-Weight`) / **+0.325** (`CUSUM+VT`), proving a material portion of headline return originates from single-stock selection.
-   - **Ex-Mega-Winners** (dropping `NVDA`, `AVGO`, `LLY`, `META`): Standalone `CS Pooled Meta` drops from `+17.36%` CAGR (`+0.976` Excess SR) to `+13.73%` CAGR (`+0.815` Excess SR); the 3-Pod Equal-Weight blend remains `+9.13%` CAGR (`+0.723` Excess SR).
-   - **Flat Parameter Plateau & High Local PBO:** Across all 25 `(top_k × lb_scale)` configurations, Excess Sharpe lies in a tight band **`[+0.519, +0.693]`** (median `+0.598`). Because neighboring cells differ mostly by sampling noise, Purged CPCV (`15` splits, `15d` purge / `5d` embargo) yields **PBO = 73.3%**, mean OOS Sharpe **`+0.578`** (range `[+0.012, +1.135]`) — illustrating why parameter tuning inside a flat plateau fails to beat simple defaults out of sample.
+   - **Pure-ETF Only** (dropping all 30 single stocks): Excess Sharpe is **+0.552** (`Equal-Weight`) / **+0.395** (`CUSUM+VT`), proving a material portion of headline return originates from single-stock selection.
+   - **Ex-Mega-Winners** (dropping `NVDA`, `AVGO`, `LLY`, `META`): Standalone `CS Pooled Meta` drops from `+17.36%` CAGR (`+0.976` Excess SR) to `+13.73%` CAGR (`+0.815` Excess SR); the 3-Pod Equal-Weight blend remains `+9.24%` CAGR (`+0.733` Excess SR).
+   - **Flat Parameter Plateau & High Local PBO:** Across all 25 `(top_k × lb_scale)` configurations, Excess Sharpe lies in a tight band **`[+0.581, +0.755]`** (median `+0.659`). Because neighboring cells differ mostly by sampling noise, Purged CPCV (`15` splits, `15d` purge / `5d` embargo) yields **PBO = 66.7%**, mean OOS Sharpe **`+0.640`** (range `[+0.080, +1.204]`) — illustrating why parameter tuning inside a flat plateau fails to beat simple defaults out of sample.
 
 ---
 
@@ -117,26 +117,26 @@ All values below are copied verbatim from [`reports/summary_metrics.json`](repor
 
 | Strategy / Sleeve / Benchmark | CAGR | Ann Vol | Excess SR (vs `BIL`) | Total SR | Sortino | Max DD | Underwater | DSR ($K=30$) | SPY Beta | Total Drag |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `SPY` Buy & Hold | +14.36% | 17.81% | **+0.723** | +0.843 | +1.015 | 33.72% | 488d | 96.75%* | +1.000 | 0 bps |
+| `SPY` Buy & Hold | +14.36% | 17.81% | **+0.723** | +0.843 | +1.015 | 33.72% | 488d | 99.09%* | +1.000 | 0 bps |
 | `BIL` Cash (Risk-Free) | +2.15% | 0.28% | **+0.000** | +7.725 | +0.000 | 0.31% | 595d | 0.00% | +0.000 | 0 bps |
 | `DualMomentumSleeve` (15 ETFs) | +7.22% | 11.90% | **+0.467** | +0.646 | +0.613 | 19.68% | 762d | 30.10% | +0.329 | 163 bps |
 | `IBSRSI2Sleeve` (12 ETFs) | +5.81% | 9.08% | **+0.433** | +0.668 | +0.624 | 15.76% | 743d | 26.13% | +0.189 | 345 bps |
 | `CS Pooled Meta` (30 Stocks)† | +17.36% | 15.44% | **+0.976** | +1.114 | +1.369 | 18.43% | 286d | 87.05% | +0.564 | 60 bps |
-| **Equal-Weight Blend (3-Pod)** | **+10.31%** | **10.06%** | **+0.815** | **+1.026** | **+1.110** | **13.00%** | **472d** | **72.52%** | **+0.361** | **189 bps** |
-| Vol-Targeted Blend (1.3× max) | +7.50% | 10.03% | **+0.559** | +0.771 | +0.752 | 15.90% | 515d | 41.12% | +0.326 | 357 bps |
-| CUSUM + Vol-Targeted (1.3× max) | +6.75% | 9.04% | **+0.533** | +0.768 | +0.716 | 12.18% | 495d | 37.85% | +0.270 | 379 bps |
-| CUSUM + Vol-Targeted (1.0× Cash) | +6.59% | 7.27% | **+0.622** | +0.914 | +0.837 | 9.24% | 490d | 49.17% | +0.219 | 219 bps |
+| **Equal-Weight Blend (3-Pod)** | **+10.42%** | **10.06%** | **+0.825** | **+1.036** | **+1.125** | **12.99%** | **472d** | **73.61%** | **+0.361** | **169 bps** |
+| Vol-Targeted Blend (1.3× max) | +7.96% | 10.03% | **+0.602** | +0.814 | +0.811 | 15.44% | 511d | 46.60% | +0.326 | 270 bps |
+| CUSUM + Vol-Targeted (1.3× max) | +7.33% | 9.04% | **+0.593** | +0.828 | +0.797 | 11.74% | 492d | 45.37% | +0.270 | 271 bps |
+| CUSUM + Vol-Targeted (1.0× Cash) | +6.69% | 7.27% | **+0.635** | +0.928 | +0.856 | 9.18% | 485d | 50.91% | +0.219 | 199 bps |
 
-*\*Benchmark DSR uses $K=1$. †Includes 30-stock survivorship bias; see Stress Scenarios 4 & 5.*
+*\*Benchmark DSR uses $K=1$, reducing identically to $\text{PSR}(0)$. †Includes 30-stock survivorship bias; see Stress Scenarios 4 & 5.*
 
 ### Chronological Regime Breakdown (Honest Sub-Period Audit)
 
 | Strategy | 2016–2021 (Low-Rate / COVID) | 2022–2023 (Rate-Hike Bear / Recovery) | 2024–2026 (`Recent Regime Holdout`) |
 | --- | --- | --- | --- |
 | `SPY` Buy & Hold | +17.28% CAGR, ExSR +0.931, DD 33.72% | +1.62% CAGR, ExSR +0.019, DD 24.50% | +17.71% CAGR, ExSR +0.834, DD 18.76% |
-| Equal-Weight (3-Pod) | +11.41% CAGR, ExSR +1.003, DD 13.00% | +5.39% CAGR, ExSR +0.290, DD 7.70% | +11.49% CAGR, ExSR +0.721, DD 11.89% |
-| CUSUM + Vol-Targeted (1.3×) | +6.82% CAGR, ExSR +0.684, DD 12.18% | +1.43% CAGR, ExSR -0.151, DD 9.29% | +10.41% CAGR, ExSR +0.673, DD 7.16% |
-| Pure-ETF (CUSUM + VT) | +2.91% CAGR, ExSR +0.287, DD 15.84% | +4.43% CAGR, ExSR +0.180, DD 9.46% | +8.36% CAGR, ExSR +0.508, DD 8.59% |
+| Equal-Weight (3-Pod) | +11.56% CAGR, ExSR +1.015, DD 12.99% | +5.46% CAGR, ExSR +0.299, DD 7.69% | +11.56% CAGR, ExSR +0.728, DD 11.88% |
+| CUSUM + Vol-Targeted (1.3×) | +7.46% CAGR, ExSR +0.750, DD 11.74% | +1.97% CAGR, ExSR -0.090, DD 9.14% | +10.86% CAGR, ExSR +0.719, DD 6.99% |
+| Pure-ETF (CUSUM + VT) | +3.62% CAGR, ExSR +0.368, DD 15.24% | +4.97% CAGR, ExSR +0.239, DD 9.27% | +8.87% CAGR, ExSR +0.565, DD 8.38% |
 
 ---
 
@@ -144,21 +144,21 @@ All values below are copied verbatim from [`reports/summary_metrics.json`](repor
 
 | Scenario | Variant | CAGR | Excess SR | Total SR | Max DD | DSR ($K=30$) | Total Drag |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| **1. Base (Close-to-Close, 1× cost)** | Equal-Weight | +10.31% | **+0.815** | +1.026 | 13.00% | 72.52% | 189 bps |
-| **1. Base (Close-to-Close, 1× cost)** | CUSUM + VT | +6.75% | **+0.533** | +0.768 | 12.18% | 37.85% | 379 bps |
+| **1. Base (Close-to-Close, 1× cost)** | Equal-Weight | +10.42% | **+0.825** | +1.036 | 12.99% | 73.61% | 169 bps |
+| **1. Base (Close-to-Close, 1× cost)** | CUSUM + VT | +7.33% | **+0.593** | +0.828 | 11.74% | 45.37% | 271 bps |
 | **2. T+1 Open-to-Open Execution** | `IBSRSI2Sleeve` | +5.83% | **+0.418** | +0.640 | 20.09% | 24.43% | 344 bps |
-| **2. T+1 Open-to-Open Execution** | Equal-Weight | +11.04% | **+0.851** | +1.056 | 14.28% | 76.39% | 189 bps |
-| **2. T+1 Open-to-Open Execution** | CUSUM + VT | +7.50% | **+0.609** | +0.844 | 12.73% | 47.51% | 372 bps |
-| **3. 2× Cost & Slippage Shock** | Equal-Weight | +8.56% | **+0.655** | +0.867 | 14.45% | 53.46% | 349 bps |
-| **3. 2× Cost & Slippage Shock** | CUSUM + VT | +4.14% | **+0.259** | +0.495 | 14.92% | 11.35% | 627 bps |
-| **4. Pure-ETF Only (No Single Stocks)** | Equal-Weight | +6.69% | **+0.535** | +0.774 | 17.09% | 38.13% | 254 bps |
-| **4. Pure-ETF Only (No Single Stocks)** | CUSUM + VT | +4.62% | **+0.325** | +0.576 | 15.84% | 16.01% | 448 bps |
+| **2. T+1 Open-to-Open Execution** | Equal-Weight | +11.15% | **+0.861** | +1.065 | 14.28% | 77.31% | 169 bps |
+| **2. T+1 Open-to-Open Execution** | CUSUM + VT | +8.04% | **+0.664** | +0.899 | 12.19% | 54.56% | 269 bps |
+| **3. 2× Cost & Slippage Shock** | Equal-Weight | +8.67% | **+0.666** | +0.877 | 14.34% | 54.78% | 329 bps |
+| **3. 2× Cost & Slippage Shock** | CUSUM + VT | +4.70% | **+0.319** | +0.554 | 14.37% | 15.59% | 518 bps |
+| **4. Pure-ETF Only (No Single Stocks)** | Equal-Weight | +6.85% | **+0.552** | +0.791 | 16.93% | 40.21% | 225 bps |
+| **4. Pure-ETF Only (No Single Stocks)** | CUSUM + VT | +5.24% | **+0.395** | +0.646 | 15.24% | 22.29% | 329 bps |
 | **5. Ex-Mega-Winners (`-NVDA/AVGO/LLY/META`)** | `CS Pooled Meta` | +13.73% | **+0.815** | +0.963 | 17.89% | 72.80% | 57 bps |
-| **5. Ex-Mega-Winners (`-NVDA/AVGO/LLY/META`)** | Equal-Weight | +9.13% | **+0.723** | +0.939 | 13.72% | 61.92% | 188 bps |
-| **5. Ex-Mega-Winners (`-NVDA/AVGO/LLY/META`)** | CUSUM + VT | +6.41% | **+0.504** | +0.743 | 12.23% | 34.29% | 379 bps |
-| **6. Parameter Plateau (25 configs)** | `top_k ∈ [4..10] × lb ∈ [0.75..1.30]` | +6.59% to +8.18% | **[+0.519, +0.693]** | — | 10.66%–14.12% | — | — |
+| **5. Ex-Mega-Winners (`-NVDA/AVGO/LLY/META`)** | Equal-Weight | +9.24% | **+0.733** | +0.950 | 13.72% | 63.20% | 168 bps |
+| **5. Ex-Mega-Winners (`-NVDA/AVGO/LLY/META`)** | CUSUM + VT | +6.99% | **+0.565** | +0.804 | 11.64% | 41.83% | 269 bps |
+| **6. Parameter Plateau (25 configs)** | `top_k ∈ [4..10] × lb ∈ [0.75..1.30]` | +7.18% to +8.76% | **[+0.581, +0.755]** | — | 10.22%–13.52% | — | — |
 
-**Purged CPCV & Local PBO (15 splits, 6 groups, 2 test blocks, 15d purge / 5d embargo):** `PBO = 73.33%` | `IS Sharpe Mean = +0.723` | `OOS Sharpe Mean = +0.578` | `OOS Sharpe Median = +0.587` | `OOS Sharpe Range = [+0.012, +1.135]`.
+**Purged CPCV & Local PBO (15 splits, 6 groups, 2 test blocks, 15d purge / 5d embargo):** `PBO = 66.67%` | `IS Sharpe Mean = +0.784` | `OOS Sharpe Mean = +0.640` | `OOS Sharpe Median = +0.674` | `OOS Sharpe Range = [+0.080, +1.204]`.
 
 ---
 
@@ -186,8 +186,8 @@ All values below are copied verbatim from [`reports/summary_metrics.json`](repor
 1. **Retrospective 30-Stock Universe (Survivorship Bias):** `CrossSectionalPooledMetaSelector` trades 30 contemporary liquid large-cap US stocks selected retroactively. Delisted, acquired, bankrupt, or downgraded firms from 2015–2026 are absent. Readers should treat the **Pure-ETF Only** and **Ex-Mega-Winners** rows as realistic sensitivity bounds rather than assuming single-stock alpha persists unadjusted.
 2. **Not a Sealed Out-of-Sample Test:** The `2024–2026` window is explicitly labeled as a **Recent Regime Holdout**. All architectural choices, features, and risk modules were studied with awareness of historical US market regimes through 2026.
 3. **Yahoo Finance Data Caveats:** Daily bars use retrospective dividend/split adjustments (`auto_adjust=True`). Indicative consolidated opens/closes differ slightly from official auction prints (MOO/MOC), and `BIL` dividend adjustments introduce minor daily mark noise.
-4. **Statistical Significance After Multiple Testing:** With zero arbitrary discount and $K=30$, none of the blended portfolios clear a 95% DSR threshold (`Equal-Weight`: **72.5%**, `CUSUM+VT`: **37.9%**). That is a sober, realistic result over a 10.9-year daily sample.
-5. **High CPCV PBO on Flat Plateau:** The `73.3%` local PBO reflects noise-chasing across 25 nearly indistinguishable cells (`[+0.519, +0.693]` Excess Sharpe). It should be interpreted as strong evidence **against** optimizing `top_k` or lookback multipliers aggressively.
+4. **Statistical Significance After Multiple Testing:** With zero arbitrary discount and $K=30$, none of the blended portfolios clear a 95% DSR threshold (`Equal-Weight`: **73.6%**, `CUSUM+VT`: **45.4%**). That is a sober, realistic result over a 10.9-year daily sample.
+5. **High CPCV PBO on Flat Plateau:** The `66.7%` local PBO reflects noise-chasing across 25 nearly indistinguishable cells (`[+0.581, +0.755]` Excess Sharpe). It should be interpreted as strong evidence **against** optimizing `top_k` or lookback multipliers aggressively.
 
 See [`data/PROVENANCE.md`](data/PROVENANCE.md) for the complete 47-ticker list, overlaps, and data validation rules.
 

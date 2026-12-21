@@ -40,9 +40,11 @@ def build_parquet_from_csv_dir(source_dir: Path, output_path: Path) -> None:
                 "volume": pd.to_numeric(df["volume"], errors="raise").astype("float64"),
             }
         )
-        # Ensure high >= max(open, close) and low <= min(open, close) against tiny float rounding
-        parsed["high"] = parsed[["high", "low"]].max(axis=1)
-        parsed["low"] = parsed[["high", "low"]].min(axis=1)
+        # Ensure high >= max(open, close, low) and low <= min(open, close, high) against tiny float rounding
+        raw_high = parsed["high"]
+        raw_low = parsed["low"]
+        parsed["high"] = pd.concat([parsed["open"], parsed["close"], raw_high, raw_low], axis=1).max(axis=1)
+        parsed["low"] = pd.concat([parsed["open"], parsed["close"], raw_high, raw_low], axis=1).min(axis=1)
         parsed = parsed.drop_duplicates(subset=["date", "symbol"], keep="last")
         frames.append(parsed)
 

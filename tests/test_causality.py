@@ -196,7 +196,13 @@ def test_cusum_and_vol_target_combiner_prefix_invariance() -> None:
         np.testing.assert_allclose(a.net_returns[: cutoff + 1], b.net_returns[: cutoff + 1], atol=1e-12)
         np.testing.assert_allclose(a.gross_exposure[: cutoff + 1], b.gross_exposure[: cutoff + 1], atol=1e-12)
 
-    vt1 = build_vol_targeted_portfolio(c1, target_ann_vol=0.11, max_leverage=1.30)
-    vt2 = build_vol_targeted_portfolio(c2, target_ann_vol=0.11, max_leverage=1.30)
+    vt1 = build_vol_targeted_portfolio(c1, target_ann_vol=0.06, max_leverage=1.30)
+    vt2 = build_vol_targeted_portfolio(c2, target_ann_vol=0.06, max_leverage=1.30)
+    assert float(vt1.metadata["max_vol_scale"]) > 1.05  # type: ignore[arg-type,index]
+    assert float(vt1.metadata["min_vol_scale"]) < 0.99  # type: ignore[arg-type,index]
+    assert any(
+        int(c.metadata["cusum_alarm_days"]) > 0 or int(c.metadata["cusum_warn_days"]) > 0
+        for c in c1
+    )  # type: ignore[arg-type,index]
     np.testing.assert_allclose(vt1.net_returns[: cutoff + 1], vt2.net_returns[: cutoff + 1], atol=1e-12)
     np.testing.assert_allclose(vt1.weights[: cutoff + 1], vt2.weights[: cutoff + 1], atol=1e-12)

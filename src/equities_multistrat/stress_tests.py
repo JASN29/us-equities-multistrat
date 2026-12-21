@@ -142,6 +142,7 @@ def _apply_cusum_and_combine(
     costs = cfg["costs_and_financing"]
     rebal_bps = float(costs["combiner_rebal_cost_bps_one_way"]) * cost_mult
     m_bps = float(costs["margin_spread_ann_bps"])
+    sb_bps = float(costs["short_borrow_ann_bps"])
     c_cfg = cfg["portfolio"]["cusum"]
     v_cfg = cfg["portfolio"]["vol_targeting"]
 
@@ -156,6 +157,8 @@ def _apply_cusum_and_combine(
                 recover_window=int(c_cfg["recover_window"]),
                 vol_window=int(c_cfg["vol_window"]),
                 vol_min_periods=int(c_cfg["vol_min_periods"]),
+                margin_spread_ann_bps=m_bps,
+                short_borrow_ann_bps=sb_bps,
                 rebal_cost_bps=rebal_bps,
             )
             for p in pods
@@ -182,6 +185,7 @@ def _apply_cusum_and_combine(
         pod_min_weight=float(v_cfg["pod_min_weight"]) if n_p == 3 else None,
         pod_max_weight=float(v_cfg["pod_max_weight"]) if n_p == 3 else None,
         margin_spread_ann_bps=m_bps,
+        short_borrow_ann_bps=sb_bps,
         rebal_cost_bps=rebal_bps,
     )
 
@@ -196,6 +200,8 @@ def run_stress_suite(
     eval_start = str(cfg["data"]["eval_start"])
     n_trials = int(cfg["evaluation"]["n_trials_dsr"])
     periods = list(cfg["evaluation"]["periods"])
+    m_bps = float(cfg["costs_and_financing"]["margin_spread_ann_bps"])
+    sb_bps = float(cfg["costs_and_financing"]["short_borrow_ann_bps"])
 
     spy_bench = build_benchmark_result(panel, "SPY", eval_start=eval_start, fill_mode="close_to_close")
     bil_bench = build_benchmark_result(panel, "BIL", eval_start=eval_start, fill_mode="close_to_close")
@@ -208,23 +214,43 @@ def run_stress_suite(
         "ibs_rsi2": ibs_b,
         "cs_meta_selector": cs_b,
     }
-    eq_base = build_equal_weight_portfolio([dm_b, ibs_b, cs_b], name="blend_equal_weight")
+    eq_base = build_equal_weight_portfolio(
+        [dm_b, ibs_b, cs_b],
+        name="blend_equal_weight",
+        margin_spread_ann_bps=m_bps,
+        short_borrow_ann_bps=sb_bps,
+    )
     vt_base = _apply_cusum_and_combine([dm_b, ibs_b, cs_b], cfg, name="blend_vol_targeted", use_cusum=False)
     cv_base = _apply_cusum_and_combine([dm_b, ibs_b, cs_b], cfg, name="blend_cusum_vol_targeted", use_cusum=True)
     cv_unlev = _apply_cusum_and_combine([dm_b, ibs_b, cs_b], cfg, name="blend_cusum_vol_targeted_1x", use_cusum=True, unlevered=True)
 
     # Scenario 2: T+1 Open-to-Open Execution Stress
     dm_o, ibs_o, cs_o = _run_three_sleeves(panel, cfg, eval_start=eval_start, fill_mode="next_open", cost_mult=1.0)
-    eq_open = build_equal_weight_portfolio([dm_o, ibs_o, cs_o], name="stress_t1_open_eq_weight")
+    eq_open = build_equal_weight_portfolio(
+        [dm_o, ibs_o, cs_o],
+        name="stress_t1_open_eq_weight",
+        margin_spread_ann_bps=m_bps,
+        short_borrow_ann_bps=sb_bps,
+    )
     cv_open = _apply_cusum_and_combine([dm_o, ibs_o, cs_o], cfg, name="stress_t1_open_cusum_vt", use_cusum=True)
 
     # Scenario 3: 2x Transaction Cost & Slippage Shock
     dm_2x, ibs_2x, cs_2x = _run_three_sleeves(panel, cfg, eval_start=eval_start, fill_mode="close_to_close", cost_mult=2.0)
-    eq_2x = build_equal_weight_portfolio([dm_2x, ibs_2x, cs_2x], name="stress_2x_cost_eq_weight")
+    eq_2x = build_equal_weight_portfolio(
+        [dm_2x, ibs_2x, cs_2x],
+        name="stress_2x_cost_eq_weight",
+        margin_spread_ann_bps=m_bps,
+        short_borrow_ann_bps=sb_bps,
+    )
     cv_2x = _apply_cusum_and_combine([dm_2x, ibs_2x, cs_2x], cfg, name="stress_2x_cost_cusum_vt", use_cusum=True, cost_mult=2.0)
 
     # Scenario 4: Pure-ETF Zero-Single-Stock-Selection-Bias Mode (DM + IBS only)
-    eq_etf = build_equal_weight_portfolio([dm_b, ibs_b], name="stress_pure_etf_eq_weight")
+    eq_etf = build_equal_weight_portfolio(
+        [dm_b, ibs_b],
+        name="stress_pure_etf_eq_weight",
+        margin_spread_ann_bps=m_bps,
+        short_borrow_ann_bps=sb_bps,
+    )
     cv_etf = _apply_cusum_and_combine([dm_b, ibs_b], cfg, name="stress_pure_etf_cusum_vt", use_cusum=True)
 
     # Scenario 5: Ex-Mega-Winners Sensitivity (drop NVDA, AVGO, LLY, META)
@@ -232,7 +258,12 @@ def run_stress_suite(
     _, _, cs_ex = _run_three_sleeves(
         panel, cfg, eval_start=eval_start, fill_mode="close_to_close", cost_mult=1.0, exclude_stocks=excluded
     )
-    eq_ex = build_equal_weight_portfolio([dm_b, ibs_b, cs_ex], name="stress_ex_mega_eq_weight")
+    eq_ex = build_equal_weight_portfolio(
+        [dm_b, ibs_b, cs_ex],
+        name="stress_ex_mega_eq_weight",
+        margin_spread_ann_bps=m_bps,
+        short_borrow_ann_bps=sb_bps,
+    )
     cv_ex = _apply_cusum_and_combine([dm_b, ibs_b, cs_ex], cfg, name="stress_ex_mega_cusum_vt", use_cusum=True)
 
     scenarios: dict[str, SleeveBacktestResult] = {

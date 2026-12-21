@@ -74,7 +74,9 @@ def compute_dsr(
     """
     r = np.asarray(np.nan_to_num(excess_returns, nan=0.0), dtype=np.float64)
     n = r.size
-    k = max(2, int(n_trials))
+    k = int(n_trials)
+    if k < 1:
+        raise ValueError(f"n_trials must be >= 1, got {n_trials}")
     if n < 10:
         return {
             "dsr": 0.0,
@@ -108,11 +110,17 @@ def compute_dsr(
     skew = float(np.mean(z_std**3))
     kurt_pearson = float(np.mean(z_std**4))
 
-    var_sr = float(sr_variance_daily) if sr_variance_daily is not None else (1.0 / float(n - 1))
-    var_sr = max(var_sr, 1e-12)
-    z_k1 = float(norm.ppf(1.0 - 1.0 / float(k)))
-    z_k2 = float(norm.ppf(1.0 - 1.0 / (float(k) * math.e)))
-    sr_bench_daily = math.sqrt(var_sr) * ((1.0 - EULER_MASCHERONI) * z_k1 + EULER_MASCHERONI * z_k2)
+    if k == 1:
+        # Single un-searched trial: DSR reduces identically to PSR(0).
+        sr_bench_daily = 0.0
+    else:
+        var_sr = float(sr_variance_daily) if sr_variance_daily is not None else (1.0 / float(n - 1))
+        var_sr = max(var_sr, 1e-12)
+        z_k1 = float(norm.ppf(1.0 - 1.0 / float(k)))
+        z_k2 = float(norm.ppf(1.0 - 1.0 / (float(k) * math.e)))
+        sr_bench_daily = math.sqrt(var_sr) * (
+            (1.0 - EULER_MASCHERONI) * z_k1 + EULER_MASCHERONI * z_k2
+        )
 
     denom_sq = 1.0 - skew * sr_daily + ((kurt_pearson - 1.0) / 4.0) * (sr_daily * sr_daily)
     denom = math.sqrt(max(denom_sq, 1e-8))

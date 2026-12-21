@@ -11,6 +11,31 @@ from equities_multistrat.data_loader import Float64Array
 from equities_multistrat.sleeves import SleeveBacktestResult
 
 
+def _compute_unified_cash_and_financing(
+    gross_exposure: Float64Array,
+    short_exposure: Float64Array,
+    bil_returns: Float64Array,
+    *,
+    margin_spread_ann_bps: float,
+    short_borrow_ann_bps: float,
+) -> tuple[Float64Array, Float64Array]:
+    """Compute exact unified-account BIL cash carry, margin interest, and short-borrow carry.
+
+    - Idle capital ``max(0, 1.0 - gross_exposure)`` earns actual ``BIL`` daily return.
+    - Borrowed capital ``max(0, gross_exposure - 1.0)`` pays ``max(BIL, 0) + margin_spread_ann_bps``.
+    - Short notional ``short_exposure`` pays ``short_borrow_ann_bps`` annualized.
+    """
+    margin_daily_spread = (float(margin_spread_ann_bps) / 1e4) / 252.0
+    short_daily_borrow = (float(short_borrow_ann_bps) / 1e4) / 252.0
+    idle_cash_w = np.maximum(0.0, 1.0 - gross_exposure)
+    borrowed_w = np.maximum(0.0, gross_exposure - 1.0)
+    cash_r = idle_cash_w * bil_returns
+    margin_cost = borrowed_w * (np.maximum(bil_returns, 0.0) + margin_daily_spread)
+    borrow_cost = np.maximum(0.0, short_exposure) * short_daily_borrow
+    fin_r = margin_cost + borrow_cost
+    return np.asarray(cash_r, dtype=np.float64), np.asarray(fin_r, dtype=np.float64)
+
+
 def apply_cusum_breaker(
     result: SleeveBacktestResult,
     *,
@@ -21,14 +46,17 @@ def apply_cusum_breaker(
     recover_window: int = 12,
     vol_window: int = 40,
     vol_min_periods: int = 15,
+    margin_spread_ann_bps: float = 150.0,
+    short_borrow_ann_bps: float = 50.0,
     rebal_cost_bps: float = 5.0,
 ) -> SleeveBacktestResult:
     """Strictly causal tabular CUSUM drawdown breaker with ``BIL`` cash sweep.
 
-    Fixes every lookahead defect from legacy implementations:
+    Fixes every lookahead and financing defect from legacy implementations:
     - Zero ``.bfill()``: rolling volatility uses strictly trailing observations ``< t``.
     - ``scale[t]`` is chosen strictly BEFORE observing bar ``t`` returns.
-    - Uninvested sleeve capital ``(1 - scale[t])`` earns actual ``BIL[t]`` return.
+    - Cash carry, margin interest, and short-borrow carry are recomputed exactly from
+      the scaled ``gross_exposure`` and ``short_exposure`` (zero phantom margin drag).
     - Rebalancing cost is charged on ``|scale[t] - scale[t-1]| * gross_exposure[t]``.
     """
     r = np.nan_to_num(result.net_returns, nan=0.0)
@@ -75,14 +103,23 @@ def apply_cusum_breaker(
     d_scale = np.abs(np.diff(scales, prepend=scales[0]))
     scale_to = d_scale * result.gross_exposure
     scale_fee = scale_to * (float(rebal_cost_bps) / 1e4)
-    idle_bil = (1.0 - scales) * bil
+
+    scaled_gross_exp = result.gross_exposure * scales
+    scaled_net_exp = result.net_exposure * scales
+    scaled_short_exp = result.short_exposure * scales
 
     asset_r = result.asset_returns * scales
-    cash_r = result.cash_carry_returns * scales + idle_bil
+    cash_r, fin_r = _compute_unified_cash_and_financing(
+        scaled_gross_exp,
+        scaled_short_exp,
+        bil,
+        margin_spread_ann_bps=margin_spread_ann_bps,
+        short_borrow_ann_bps=short_borrow_ann_bps,
+    )
     gross_r = asset_r + cash_r
     fee_r = result.trading_fee_returns * scales + scale_fee
-    fin_r = result.financing_returns * scales
     net_r = gross_r - fee_r - fin_r
+    long_asset_r = result.long_returns - result.cash_carry_returns
 
     return SleeveBacktestResult(
         name=f"{result.name}_cusum",
@@ -95,11 +132,11 @@ def apply_cusum_breaker(
         cash_carry_returns=cash_r,
         trading_fee_returns=fee_r,
         financing_returns=fin_r,
-        long_returns=result.long_returns * scales + idle_bil,
+        long_returns=long_asset_r * scales + cash_r,
         short_returns=result.short_returns * scales,
-        gross_exposure=result.gross_exposure * scales,
-        net_exposure=result.net_exposure * scales,
-        short_exposure=result.short_exposure * scales,
+        gross_exposure=scaled_gross_exp,
+        net_exposure=scaled_net_exp,
+        short_exposure=scaled_short_exp,
         turnover=result.turnover * scales + scale_to,
         bil_returns=bil,
         fill_mode=result.fill_mode,
@@ -118,14 +155,16 @@ def build_equal_weight_portfolio(
     pods: Sequence[SleeveBacktestResult],
     *,
     name: str = "equal_weight_blend",
+    margin_spread_ann_bps: float = 150.0,
+    short_borrow_ann_bps: float = 50.0,
 ) -> SleeveBacktestResult:
-    """Static ``1/N`` equal-weight blend across aligned sleeves."""
+    """Static ``1/N`` equal-weight blend across aligned sleeves with unified cash/margin pooling."""
     if not pods:
         raise ValueError("build_equal_weight_portfolio requires at least 1 sleeve")
     n_p = len(pods)
     n_t = pods[0].net_returns.size
     dates = pods[0].dates
-    bil = pods[0].bil_returns
+    bil = np.nan_to_num(pods[0].bil_returns, nan=0.0)
     w_eq = 1.0 / float(n_p)
 
     for p in pods[1:]:
@@ -133,10 +172,8 @@ def build_equal_weight_portfolio(
             raise ValueError("All sleeves must share identical aligned dates")
 
     asset_r = np.zeros(n_t, dtype=np.float64)
-    cash_r = np.zeros(n_t, dtype=np.float64)
     fee_r = np.zeros(n_t, dtype=np.float64)
-    fin_r = np.zeros(n_t, dtype=np.float64)
-    long_r = np.zeros(n_t, dtype=np.float64)
+    long_asset_r = np.zeros(n_t, dtype=np.float64)
     short_r = np.zeros(n_t, dtype=np.float64)
     g_exp = np.zeros(n_t, dtype=np.float64)
     n_exp = np.zeros(n_t, dtype=np.float64)
@@ -144,17 +181,23 @@ def build_equal_weight_portfolio(
     turn = np.zeros(n_t, dtype=np.float64)
 
     for p in pods:
+        p_cash = np.nan_to_num(p.cash_carry_returns, nan=0.0)
         asset_r += w_eq * np.nan_to_num(p.asset_returns, nan=0.0)
-        cash_r += w_eq * np.nan_to_num(p.cash_carry_returns, nan=0.0)
         fee_r += w_eq * np.nan_to_num(p.trading_fee_returns, nan=0.0)
-        fin_r += w_eq * np.nan_to_num(p.financing_returns, nan=0.0)
-        long_r += w_eq * np.nan_to_num(p.long_returns, nan=0.0)
+        long_asset_r += w_eq * (np.nan_to_num(p.long_returns, nan=0.0) - p_cash)
         short_r += w_eq * np.nan_to_num(p.short_returns, nan=0.0)
         g_exp += w_eq * np.nan_to_num(p.gross_exposure, nan=0.0)
         n_exp += w_eq * np.nan_to_num(p.net_exposure, nan=0.0)
         s_exp += w_eq * np.nan_to_num(p.short_exposure, nan=0.0)
         turn += w_eq * np.nan_to_num(p.turnover, nan=0.0)
 
+    cash_r, fin_r = _compute_unified_cash_and_financing(
+        g_exp,
+        s_exp,
+        bil,
+        margin_spread_ann_bps=margin_spread_ann_bps,
+        short_borrow_ann_bps=short_borrow_ann_bps,
+    )
     gross_r = asset_r + cash_r
     net_r = gross_r - fee_r - fin_r
 
@@ -169,7 +212,7 @@ def build_equal_weight_portfolio(
         cash_carry_returns=cash_r,
         trading_fee_returns=fee_r,
         financing_returns=fin_r,
-        long_returns=long_r,
+        long_returns=long_asset_r + cash_r,
         short_returns=short_r,
         gross_exposure=g_exp,
         net_exposure=n_exp,
@@ -196,16 +239,18 @@ def build_vol_targeted_portfolio(
     pod_min_weight: float | None = None,
     pod_max_weight: float | None = None,
     margin_spread_ann_bps: float = 150.0,
+    short_borrow_ann_bps: float = 50.0,
     rebal_cost_bps: float = 5.0,
 ) -> SleeveBacktestResult:
     """Strictly causal inverse-vol risk-parity & Moreira-Muir volatility-targeted combiner.
 
-    Zero ``.bfill()`` and zero lookahead:
+    Zero ``.bfill()``, zero lookahead, and unified self-financing cash/margin accounting:
     - Pod weights at bar ``t`` use trailing pod return volatilities strictly from ``< t``.
     - Fast/slow portfolio volatility estimates at bar ``t`` update strictly AFTER bar ``t``
       realizes, using online causal EWMA recursion.
-    - Idle portfolio capital ``(< 1.0x)`` earns ``BIL``; borrowed capital ``(> 1.0x)``
-      pays ``max(BIL, 0) + margin_spread_ann_bps``.
+    - Idle portfolio capital ``max(0, 1.0 - port_gross_exp)`` earns ``BIL``; borrowed capital
+      ``max(0, port_gross_exp - 1.0)`` pays ``max(BIL, 0) + margin_spread_ann_bps``; short
+      notional ``port_short_exp`` pays ``short_borrow_ann_bps``.
     - Rebalancing cost is charged on every pod-weight and vol-scale adjustment.
     """
     if not pods:
@@ -223,7 +268,6 @@ def build_vol_targeted_portfolio(
     asset_mat = np.column_stack([np.nan_to_num(p.asset_returns, nan=0.0) for p in pods])
     cash_mat = np.column_stack([np.nan_to_num(p.cash_carry_returns, nan=0.0) for p in pods])
     fee_mat = np.column_stack([np.nan_to_num(p.trading_fee_returns, nan=0.0) for p in pods])
-    fin_mat = np.column_stack([np.nan_to_num(p.financing_returns, nan=0.0) for p in pods])
     long_mat = np.column_stack([np.nan_to_num(p.long_returns, nan=0.0) for p in pods])
     short_mat = np.column_stack([np.nan_to_num(p.short_returns, nan=0.0) for p in pods])
     ge_mat = np.column_stack([np.nan_to_num(p.gross_exposure, nan=0.0) for p in pods])
@@ -296,18 +340,22 @@ def build_vol_targeted_portfolio(
     rebal_to = np.sum(d_w * ge_mat, axis=1)
     rebal_fee = rebal_to * (float(rebal_cost_bps) / 1e4)
 
-    margin_daily_spread = (float(margin_spread_ann_bps) / 1e4) / 252.0
-    idle_cash_carry = np.where(scales < 1.0, (1.0 - scales) * bil, 0.0)
-    margin_borrow_cost = np.where(
-        scales > 1.0, (scales - 1.0) * (np.maximum(bil, 0.0) + margin_daily_spread), 0.0
+    port_ge = np.sum(eff_w * ge_mat, axis=1)
+    port_ne = np.sum(eff_w * ne_mat, axis=1)
+    port_se = np.sum(eff_w * se_mat, axis=1)
+    cash_r, fin_r = _compute_unified_cash_and_financing(
+        port_ge,
+        port_se,
+        bil,
+        margin_spread_ann_bps=margin_spread_ann_bps,
+        short_borrow_ann_bps=short_borrow_ann_bps,
     )
 
     asset_r = np.sum(eff_w * asset_mat, axis=1)
-    cash_r = np.sum(eff_w * cash_mat, axis=1) + idle_cash_carry
     gross_r = asset_r + cash_r
     fee_r = np.sum(eff_w * fee_mat, axis=1) + rebal_fee
-    fin_r = np.sum(eff_w * fin_mat, axis=1) + margin_borrow_cost
     net_r = gross_r - fee_r - fin_r
+    long_asset_mat = long_mat - cash_mat
 
     avg_w = [round(float(np.mean(w_pods[:, j])), 4) for j in range(n_p)]
     return SleeveBacktestResult(
@@ -321,11 +369,11 @@ def build_vol_targeted_portfolio(
         cash_carry_returns=cash_r,
         trading_fee_returns=fee_r,
         financing_returns=fin_r,
-        long_returns=np.sum(eff_w * long_mat, axis=1) + idle_cash_carry,
-        short_returns=np.sum(eff_w * short_mat, axis=1) - margin_borrow_cost,
-        gross_exposure=np.sum(eff_w * ge_mat, axis=1),
-        net_exposure=np.sum(eff_w * ne_mat, axis=1),
-        short_exposure=np.sum(eff_w * se_mat, axis=1),
+        long_returns=np.sum(eff_w * long_asset_mat, axis=1) + cash_r,
+        short_returns=np.sum(eff_w * short_mat, axis=1),
+        gross_exposure=port_ge,
+        net_exposure=port_ne,
+        short_exposure=port_se,
         turnover=np.sum(eff_w * to_mat, axis=1) + rebal_to,
         bil_returns=bil,
         fill_mode=pods[0].fill_mode,
